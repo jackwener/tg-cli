@@ -207,6 +207,18 @@ async def fetch_history(
             if ts and ts.tzinfo is None:
                 ts = ts.replace(tzinfo=timezone.utc)
 
+            # Extract forum topic ID from reply_to
+            topic_id = None
+            if msg.reply_to:
+                # reply_to_top_id is the topic root message ID in forum groups
+                topic_id = getattr(msg.reply_to, 'reply_to_top_id', None)
+                # For top-level topic messages, forum_topic flag is set
+                if topic_id is None and getattr(msg.reply_to, 'forum_topic', False):
+                    topic_id = getattr(msg.reply_to, 'reply_to_msg_id', None)
+            # General topic (id=1): messages may lack reply_to entirely
+            if topic_id is None and getattr(entity, 'forum', False):
+                topic_id = 1
+
             batch.append(
                 dict(
                     chat_id=chat_id,
@@ -216,6 +228,7 @@ async def fetch_history(
                     sender_name=sender_name,
                     content=content,
                     timestamp=ts or datetime.now(timezone.utc),
+                    topic_id=topic_id,
                 )
             )
 
@@ -348,6 +361,15 @@ async def listen(
             if ts and ts.tzinfo is None:
                 ts = ts.replace(tzinfo=timezone.utc)
 
+            # Extract topic_id for listen path
+            topic_id = None
+            if msg.reply_to:
+                topic_id = getattr(msg.reply_to, 'reply_to_top_id', None)
+                if topic_id is None and getattr(msg.reply_to, 'forum_topic', False):
+                    topic_id = getattr(msg.reply_to, 'reply_to_msg_id', None)
+            if topic_id is None and getattr(chat, 'forum', False):
+                topic_id = 1
+
             db.insert_message(
                 chat_id=chat.id,
                 chat_name=chat_name,
@@ -356,6 +378,7 @@ async def listen(
                 sender_name=sender_name,
                 content=content,
                 timestamp=ts or datetime.now(timezone.utc),
+                topic_id=topic_id,
             )
 
             time_str = ts.strftime("%H:%M:%S") if ts else "??:??:??"
