@@ -18,7 +18,8 @@ def data_group():
 @click.option("-f", "--format", "fmt", type=click.Choice(["text", "json", "yaml"]), default="text")
 @click.option("-o", "--output", "output_file", help="Output file path")
 @click.option("--hours", type=int, help="Only export last N hours")
-def export(chat: str, fmt: str, output_file: str | None, hours: int | None):
+@click.option("--topic", type=int, help="Filter by forum topic ID")
+def export(chat: str, fmt: str, output_file: str | None, hours: int | None, topic: int | None):
     """Export messages from CHAT to text, JSON, or YAML."""
     with MessageDB() as db:
         chat_id = resolve_chat_id_or_print(db, chat)
@@ -26,9 +27,15 @@ def export(chat: str, fmt: str, output_file: str | None, hours: int | None):
             return
 
         if hours:
-            msgs = db.get_recent(chat_id=chat_id, hours=hours, limit=100000)
+            msgs = db.get_recent(
+                chat_id=chat_id, hours=hours, limit=100000,
+                topic_id=topic,
+            )
         else:
-            msgs = db.get_recent(chat_id=chat_id, hours=None, limit=100000)
+            msgs = db.get_recent(
+                chat_id=chat_id, hours=None, limit=100000,
+                topic_id=topic,
+            )
 
     if not msgs:
         structured_fmt = (

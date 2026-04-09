@@ -26,6 +26,7 @@ CREATE TABLE IF NOT EXISTS messages (
     content       TEXT,
     timestamp     TEXT    NOT NULL,
     raw_json      TEXT,
+    topic_id      INTEGER,
     UNIQUE(platform, chat_id, msg_id)
 );
 """
@@ -34,6 +35,7 @@ _CREATE_INDEX = """
 CREATE INDEX IF NOT EXISTS idx_messages_chat_ts ON messages(chat_id, timestamp);
 CREATE INDEX IF NOT EXISTS idx_messages_content ON messages(content);
 CREATE INDEX IF NOT EXISTS idx_messages_sender ON messages(sender_name);
+CREATE INDEX IF NOT EXISTS idx_messages_topic ON messages(chat_id, topic_id);
 """
 
 
@@ -63,7 +65,21 @@ class MessageDB:
         self.conn = sqlite3.connect(str(self.db_path))
         self.conn.row_factory = sqlite3.Row
         self.conn.execute("PRAGMA journal_mode=WAL")
-        self.conn.executescript(_CREATE_TABLE + _CREATE_INDEX)
+        self.conn.executescript(_CREATE_TABLE)
+        self._migrate()
+        self.conn.executescript(_CREATE_INDEX)
+
+    def _migrate(self) -> None:
+        """Add columns introduced after the initial schema."""
+        cols = {
+            row[1]
+            for row in self.conn.execute("PRAGMA table_info(messages)").fetchall()
+        }
+        if "topic_id" not in cols:
+            self.conn.execute(
+                "ALTER TABLE messages ADD COLUMN topic_id INTEGER"
+            )
+            self.conn.commit()
 
     def __enter__(self):
         return self
@@ -114,6 +130,7 @@ class MessageDB:
         content: str | None,
         timestamp: datetime,
         raw_json: dict[str, Any] | None = None,
+        topic_id: int | None = None,
     ) -> bool:
         """Insert a message, returns True if inserted (not duplicate)."""
         try:
@@ -128,9 +145,10 @@ class MessageDB:
                        sender_name,
                        content,
                        timestamp,
-                       raw_json
+                       raw_json,
+                       topic_id
                    )
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (
                     platform,
                     chat_id,
@@ -141,6 +159,7 @@ class MessageDB:
                     content,
                     timestamp.isoformat(),
                     json.dumps(raw_json, ensure_ascii=False) if raw_json else None,
+                    topic_id,
                 ),
             )
             self.conn.commit()
@@ -171,6 +190,7 @@ class MessageDB:
                     else m["timestamp"]
                 ),
                 json.dumps(m["raw_json"], ensure_ascii=False) if m.get("raw_json") else None,
+                m.get("topic_id"),
             )
             for m in messages
         ]
@@ -187,9 +207,10 @@ class MessageDB:
                        sender_name,
                        content,
                        timestamp,
-                       raw_json
+                       raw_json,
+                       topic_id
                    )
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 rows,
             )
             self.conn.commit()
@@ -205,6 +226,7 @@ class MessageDB:
         sender: str | None = None,
         hours: int | None = None,
         limit: int = 50,
+        topic_id: int | None = None,
     ) -> list[dict]:
         """Search messages by keyword."""
         query = "SELECT * FROM messages WHERE content LIKE ?"
@@ -219,6 +241,9 @@ class MessageDB:
             cutoff = (datetime.now(timezone.utc) - timedelta(hours=hours)).isoformat()
             query += " AND timestamp >= ?"
             params.append(cutoff)
+        if topic_id is not None:
+            query += " AND topic_id = ?"
+            params.append(topic_id)
         query += " ORDER BY timestamp DESC LIMIT ?"
         params.append(limit)
         rows = self.conn.execute(query, params).fetchall()
@@ -231,6 +256,7 @@ class MessageDB:
         sender: str | None = None,
         hours: int | None = None,
         limit: int = 50,
+        topic_id: int | None = None,
     ) -> list[dict]:
         """Search messages by regex pattern."""
         regex = re.compile(pattern, re.IGNORECASE)
@@ -246,6 +272,9 @@ class MessageDB:
             cutoff = (datetime.now(timezone.utc) - timedelta(hours=hours)).isoformat()
             query += " AND timestamp >= ?"
             params.append(cutoff)
+        if topic_id is not None:
+            query += " AND topic_id = ?"
+            params.append(topic_id)
         query += " ORDER BY timestamp DESC LIMIT ?"
         params.append(limit * 10)
 
@@ -266,6 +295,7 @@ class MessageDB:
         sender: str | None = None,
         hours: int | None = 24,
         limit: int = 500,
+        topic_id: int | None = None,
     ) -> list[dict]:
         """Get the latest messages, returned in chronological order."""
         if hours is not None:
@@ -281,6 +311,9 @@ class MessageDB:
         if sender is not None:
             base_query += " AND sender_name LIKE ?"
             params.append(f"%{sender}%")
+        if topic_id is not None:
+            base_query += " AND topic_id = ?"
+            params.append(topic_id)
         query = (
             f"SELECT * FROM ({base_query} ORDER BY timestamp DESC LIMIT ?) ORDER BY timestamp ASC"
         )
@@ -292,6 +325,7 @@ class MessageDB:
         chat_id: int | None = None,
         tz_offset_hours: int | None = None,
         limit: int = 5000,
+        topic_id: int | None = None,
     ) -> list[dict]:
         """Get today's messages (in local timezone).
 
@@ -319,6 +353,9 @@ class MessageDB:
         if chat_id is not None:
             query += " AND chat_id = ?"
             params.append(chat_id)
+        if topic_id is not None:
+            query += " AND topic_id = ?"
+            params.append(topic_id)
         query += " ORDER BY chat_name, timestamp ASC LIMIT ?"
         params.append(limit)
         rows = self.conn.execute(query, params).fetchall()

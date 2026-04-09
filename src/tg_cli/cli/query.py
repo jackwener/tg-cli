@@ -39,6 +39,7 @@ def _maybe_sync_first(chat: str | None, sync_first: bool, sync_limit: int) -> No
 @click.option("-c", "--chat", help="Filter by chat name")
 @click.option("-s", "--sender", help="Filter by sender name")
 @click.option("--hours", type=int, help="Only search messages within N hours")
+@click.option("--topic", type=int, help="Filter by forum topic ID")
 @click.option("--regex", "use_regex", is_flag=True, help="Treat KEYWORD as a regex pattern")
 @click.option("--sync-first", is_flag=True, help="Refresh local cache before searching")
 @click.option(
@@ -54,6 +55,7 @@ def search(
     chat: str | None,
     sender: str | None,
     hours: int | None,
+    topic: int | None,
     use_regex: bool,
     sync_first: bool,
     sync_limit: int,
@@ -73,7 +75,8 @@ def search(
         try:
             if use_regex:
                 results = db.search_regex(
-                    keyword, chat_id=chat_id, sender=sender, hours=hours, limit=limit
+                    keyword, chat_id=chat_id, sender=sender, hours=hours, limit=limit,
+                    topic_id=topic,
                 )
             else:
                 results = db.search(
@@ -82,6 +85,7 @@ def search(
                     sender=sender,
                     hours=hours,
                     limit=limit,
+                    topic_id=topic,
                 )
         except re.error as exc:
             if emit_error("invalid_regex", f"Invalid regex pattern: {exc}"):
@@ -124,6 +128,7 @@ def search(
 @click.option("-c", "--chat", help="Filter by chat name")
 @click.option("-s", "--sender", help="Filter by sender name")
 @click.option("--hours", type=int, default=24, show_default=True, help="Only show last N hours")
+@click.option("--topic", type=int, help="Filter by forum topic ID")
 @click.option(
     "--sync-first",
     is_flag=True,
@@ -141,6 +146,7 @@ def recent(
     chat: str | None,
     sender: str | None,
     hours: int,
+    topic: int | None,
     sync_first: bool,
     sync_limit: int,
     limit: int,
@@ -155,7 +161,10 @@ def recent(
         chat_id = resolve_chat_id_or_print(db, chat)
         if chat and chat_id is None:
             return
-        msgs = db.get_recent(chat_id=chat_id, sender=sender, hours=hours, limit=limit)
+        msgs = db.get_recent(
+            chat_id=chat_id, sender=sender, hours=hours,
+            limit=limit, topic_id=topic,
+        )
 
     if msgs and emit_structured(msgs, as_json=as_json, as_yaml=as_yaml):
         return
@@ -340,6 +349,7 @@ def timeline(
 
 @query_group.command("today")
 @click.option("-c", "--chat", help="Filter by chat name")
+@click.option("--topic", type=int, help="Filter by forum topic ID")
 @click.option(
     "--sync-first",
     is_flag=True,
@@ -352,7 +362,11 @@ def timeline(
     help="Max messages per chat when using --sync-first",
 )
 @structured_output_options
-def today(chat: str | None, sync_first: bool, sync_limit: int, as_json: bool, as_yaml: bool):
+def today(
+    chat: str | None, topic: int | None,
+    sync_first: bool, sync_limit: int,
+    as_json: bool, as_yaml: bool,
+):
     """Show today's messages, grouped by chat."""
     from datetime import datetime
 
@@ -362,7 +376,7 @@ def today(chat: str | None, sync_first: bool, sync_limit: int, as_json: bool, as
         chat_id = resolve_chat_id_or_print(db, chat)
         if chat and chat_id is None:
             return
-        msgs = db.get_today(chat_id=chat_id)
+        msgs = db.get_today(chat_id=chat_id, topic_id=topic)
         latest_ts = db.get_latest_timestamp(chat_id=chat_id)
 
     if msgs and emit_structured(msgs, as_json=as_json, as_yaml=as_yaml):
@@ -403,6 +417,7 @@ def today(chat: str | None, sync_first: bool, sync_limit: int, as_json: bool, as
 @click.argument("keywords")
 @click.option("-c", "--chat", help="Filter by chat name")
 @click.option("--hours", type=int, help="Only search last N hours (default: today)")
+@click.option("--topic", type=int, help="Filter by forum topic ID")
 @click.option("--sync-first", is_flag=True, help="Refresh local cache before filtering")
 @click.option(
     "--sync-limit",
@@ -415,6 +430,7 @@ def filter_msgs(
     keywords: str,
     chat: str | None,
     hours: int | None,
+    topic: int | None,
     sync_first: bool,
     sync_limit: int,
     as_json: bool,
@@ -444,9 +460,12 @@ def filter_msgs(
             return
 
         if hours:
-            msgs = db.get_recent(chat_id=chat_id, hours=hours, limit=100000)
+            msgs = db.get_recent(
+                chat_id=chat_id, hours=hours, limit=100000,
+                topic_id=topic,
+            )
         else:
-            msgs = db.get_today(chat_id=chat_id)
+            msgs = db.get_today(chat_id=chat_id, topic_id=topic)
 
     # Filter messages containing ANY of the keywords (case-insensitive)
     pattern = re.compile("|".join(re.escape(k) for k in keyword_list), re.IGNORECASE)

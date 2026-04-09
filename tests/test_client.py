@@ -14,6 +14,7 @@ from tg_cli.client import fetch_history, sync_all
 class FakeEntity:
     id: int
     title: str
+    forum: bool = False
 
 
 @dataclass
@@ -38,6 +39,7 @@ class FakeMessage:
     date: datetime
     message: str | None = None
     _sender: object = None
+    reply_to: object = None
 
     def __post_init__(self):
         if self._sender is None:
