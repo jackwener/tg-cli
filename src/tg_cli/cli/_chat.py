@@ -40,11 +40,14 @@ def resolve_chat_id_or_print(
     table = Table(title=f"Ambiguous chat: {chat}")
     table.add_column("Chat ID", style="dim")
     table.add_column("Chat Name", style="bold")
+    table.add_column("Username", style="cyan")
     table.add_column("Messages", justify="right")
     for match in matches[:10]:
+        username = f"@{match['username']}" if match.get("username") else "—"
         table.add_row(
             str(match["chat_id"]),
             match.get("chat_name") or "—",
+            username,
             str(match.get("msg_count") or 0),
         )
 

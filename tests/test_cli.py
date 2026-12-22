@@ -634,14 +634,22 @@ class TestSend:
 
 
 class TestChats:
-    def test_chats_rich(self, runner, monkeypatch):
-
+    def test_chats_rich(self, runner, tmp_path, monkeypatch):
         import tg_cli.cli.tg as tg_mod
+        import tg_cli.db as db_mod
+
+        monkeypatch.setattr(db_mod, "get_db_path", lambda: tmp_path / "test.db")
 
         async def fake_list_chats(client, chat_type=None):
             return [
-                {"id": 100, "name": "Alice", "type": "user", "unread": 3},
-                {"id": 200, "name": "Dev Group", "type": "group", "unread": 0},
+                {
+                    "id": 100,
+                    "name": "Alice",
+                    "username": "alice_u",
+                    "type": "user",
+                    "unread": 3,
+                },
+                {"id": 200, "name": "Dev Group", "username": "", "type": "group", "unread": 0},
             ]
 
         @asynccontextmanager
@@ -653,14 +661,20 @@ class TestChats:
         result = runner.invoke(cli, ["chats"])
         assert result.exit_code == 0
         assert "Alice" in result.output
+        assert "@alice_u" in result.output
         assert "Dev Group" in result.output
         assert "Total: 2 chats" in result.output
 
-    def test_chats_yaml(self, runner, monkeypatch):
+    def test_chats_yaml(self, runner, tmp_path, monkeypatch):
         import tg_cli.cli.tg as tg_mod
+        import tg_cli.db as db_mod
+
+        monkeypatch.setattr(db_mod, "get_db_path", lambda: tmp_path / "test.db")
 
         async def fake_list_chats(client, chat_type=None):
-            return [{"id": 100, "name": "Alice", "type": "user", "unread": 0}]
+            return [
+                {"id": 100, "name": "Alice", "username": "alice_u", "type": "user", "unread": 0}
+            ]
 
         @asynccontextmanager
         async def fake_connect():
@@ -673,13 +687,17 @@ class TestChats:
         data = yaml.safe_load(result.output)
         assert data["ok"] is True
         assert data["data"][0]["name"] == "Alice"
+        assert data["data"][0]["username"] == "alice_u"
 
-    def test_chats_with_type_filter(self, runner, monkeypatch):
+    def test_chats_with_type_filter(self, runner, tmp_path, monkeypatch):
         import tg_cli.cli.tg as tg_mod
+        import tg_cli.db as db_mod
+
+        monkeypatch.setattr(db_mod, "get_db_path", lambda: tmp_path / "test.db")
 
         async def fake_list_chats(client, chat_type=None):
             assert chat_type == "channel"
-            return [{"id": 300, "name": "News", "type": "channel", "unread": 5}]
+            return [{"id": 300, "name": "News", "username": "news", "type": "channel", "unread": 5}]
 
         @asynccontextmanager
         async def fake_connect():

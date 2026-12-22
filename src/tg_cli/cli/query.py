@@ -206,14 +206,17 @@ def stats(sync_first: bool, sync_limit: int, as_json: bool, as_yaml: bool):
     table = Table(title=f"Message Stats (Total: {total})")
     table.add_column("Chat ID", style="dim")
     table.add_column("Chat Name", style="bold")
+    table.add_column("Username", style="cyan")
     table.add_column("Messages", justify="right")
     table.add_column("First Message", style="dim")
     table.add_column("Last Message", style="dim")
 
     for c in chats:
+        username = f"@{c['username']}" if c.get("username") else "—"
         table.add_row(
             str(c["chat_id"]),
             c["chat_name"] or "—",
+            username,
             str(c["msg_count"]),
             (c["first_msg"] or "")[:19],
             (c["last_msg"] or "")[:19],
