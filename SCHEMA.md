@@ -27,3 +27,4 @@ error:
 - query commands usually return lists or dicts inside `data`
 - `status` returns `data.authenticated` plus `data.user`
 - `whoami` returns `data.user`
+- `download` returns `data.downloaded`, `data.path`, `data.chat`, and `data.msg_id`
