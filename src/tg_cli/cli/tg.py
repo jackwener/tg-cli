@@ -52,17 +52,28 @@ def tg_chats(chat_type: str | None, as_json: bool, as_yaml: bool):
             return await list_chats(client, chat_type)
 
     chats = asyncio.run(_run())
+    if chats:
+        with MessageDB() as db:
+            for c in chats:
+                db.upsert_chat(
+                    chat_id=c["id"],
+                    chat_name=c.get("name"),
+                    username=c.get("username"),
+                    chat_type=c.get("type"),
+                )
     if emit_structured(chats, as_json=as_json, as_yaml=as_yaml):
         return
 
     table = Table(title="Telegram Chats")
     table.add_column("ID", style="dim")
     table.add_column("Name", style="bold")
+    table.add_column("Username", style="cyan")
     table.add_column("Type", style="cyan")
     table.add_column("Unread", justify="right")
 
     for c in chats:
-        table.add_row(str(c["id"]), c["name"], c["type"], str(c["unread"]))
+        username = f"@{c['username']}" if c.get("username") else "—"
+        table.add_row(str(c["id"]), c["name"], username, c["type"], str(c["unread"]))
 
     console.print(table)
     console.print(f"\nTotal: {len(chats)} chats")

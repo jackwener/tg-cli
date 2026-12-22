@@ -220,6 +220,29 @@ class TestResolveChatId:
         matches = db.find_chats("Dev")
         assert len(matches) == 2
 
+    def test_resolve_by_username_and_at_prefix(self, db):
+        db.insert_message(**make_msg(chat_id=8328979759, chat_name="BG", msg_id=1))
+        db.upsert_chat(
+            chat_id=8328979759,
+            chat_name="BG OT",
+            username="@BGOT1110",
+            chat_type="user",
+        )
+        assert db.resolve_chat_id("BGOT1110") == 8328979759
+        assert db.resolve_chat_id("@BGOT1110") == 8328979759
+        assert db.resolve_chat_id("@bgot1110") == 8328979759
+        chats = db.get_chats()
+        assert chats[0]["username"] == "BGOT1110"
+        assert chats[0]["chat_name"] == "BG OT"
+        assert chats[0]["chat_type"] == "user"
+
+    def test_find_chats_partial_username_match(self, db):
+        db.insert_message(**make_msg(chat_id=100, chat_name="Some Display Name", msg_id=1))
+        db.upsert_chat(chat_id=100, chat_name="Some Display Name", username="cool_handle")
+        matches = db.find_chats("cool_")
+        assert len(matches) == 1
+        assert matches[0]["chat_id"] == 100
+
 
 # ─────────────────────── delete_chat ───────────────────────
 

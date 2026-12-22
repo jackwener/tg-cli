@@ -28,13 +28,32 @@ CREATE TABLE IF NOT EXISTS messages (
     raw_json      TEXT,
     UNIQUE(platform, chat_id, msg_id)
 );
+
+CREATE TABLE IF NOT EXISTS chats (
+    platform      TEXT    NOT NULL DEFAULT 'telegram',
+    chat_id       INTEGER NOT NULL,
+    chat_name     TEXT,
+    username      TEXT,
+    chat_type     TEXT,
+    updated_at    TEXT,
+    UNIQUE(platform, chat_id)
+);
 """
 
 _CREATE_INDEX = """
 CREATE INDEX IF NOT EXISTS idx_messages_chat_ts ON messages(chat_id, timestamp);
 CREATE INDEX IF NOT EXISTS idx_messages_content ON messages(content);
 CREATE INDEX IF NOT EXISTS idx_messages_sender ON messages(sender_name);
+CREATE INDEX IF NOT EXISTS idx_chats_username ON chats(username);
 """
+
+
+def _normalize_username(username: str | None) -> str | None:
+    """Normalize a Telegram username to bare form without leading '@'."""
+    if not username:
+        return None
+    cleaned = username.strip().lstrip("@")
+    return cleaned or None
 
 
 def _canonical_chat_id(chat_id: int) -> int:
@@ -72,26 +91,69 @@ class MessageDB:
         self.close()
         return False
 
-    def find_chats(self, chat_str: str) -> list[dict]:
-        """Return chats matching a numeric ID, exact name, or partial name."""
-        chats = self.get_chats()
+    def upsert_chat(
+        self,
+        *,
+        platform: str = "telegram",
+        chat_id: int,
+        chat_name: str | None = None,
+        username: str | None = None,
+        chat_type: str | None = None,
+    ) -> None:
+        """Insert or update cached chat metadata (name, username, type)."""
+        canonical_id = _canonical_chat_id(chat_id)
+        norm_username = _normalize_username(username)
+        updated_at = datetime.now(timezone.utc).isoformat()
+        self.conn.execute(
+            """INSERT INTO chats (platform, chat_id, chat_name, username, chat_type, updated_at)
+               VALUES (?, ?, ?, ?, ?, ?)
+               ON CONFLICT(platform, chat_id) DO UPDATE SET
+                   chat_name = COALESCE(excluded.chat_name, chats.chat_name),
+                   username = COALESCE(excluded.username, chats.username),
+                   chat_type = COALESCE(excluded.chat_type, chats.chat_type),
+                   updated_at = excluded.updated_at""",
+            (platform, canonical_id, chat_name, norm_username, chat_type, updated_at),
+        )
+        self.conn.commit()
 
-        try:
-            numeric_id = _canonical_chat_id(int(chat_str))
-            exact_id_matches = [c for c in chats if c["chat_id"] == numeric_id]
-            if exact_id_matches:
-                return exact_id_matches
-        except ValueError:
-            pass
+    def find_chats(self, chat_str: str) -> list[dict]:
+        """Return chats matching a numeric ID, @username/username, exact name, or partial match."""
+        query = chat_str.strip()
+        if not query:
+            return []
+
+        chats = self.get_chats()
+        bare = query.lstrip("@")
+        bare_cf = bare.casefold()
+        query_cf = query.casefold()
+
+        if not query.startswith("@"):
+            try:
+                numeric_id = _canonical_chat_id(int(query))
+                exact_id_matches = [c for c in chats if c["chat_id"] == numeric_id]
+                if exact_id_matches:
+                    return exact_id_matches
+            except ValueError:
+                pass
+
+        if bare:
+            exact_username_matches = [
+                c for c in chats if c.get("username") and c["username"].casefold() == bare_cf
+            ]
+            if exact_username_matches:
+                return exact_username_matches
 
         exact_name_matches = [
-            c for c in chats if c["chat_name"] and c["chat_name"].casefold() == chat_str.casefold()
+            c for c in chats if c["chat_name"] and c["chat_name"].casefold() == query_cf
         ]
         if exact_name_matches:
             return exact_name_matches
 
         partial_matches = [
-            c for c in chats if c["chat_name"] and chat_str.casefold() in c["chat_name"].casefold()
+            c
+            for c in chats
+            if (c["chat_name"] and query_cf in c["chat_name"].casefold())
+            or (bare and c.get("username") and bare_cf in c["username"].casefold())
         ]
         return partial_matches
 
@@ -325,12 +387,18 @@ class MessageDB:
         return [dict(r) for r in rows]
 
     def get_chats(self) -> list[dict]:
-        """Get all known chats with message counts."""
+        """Get all known chats with message counts and cached metadata."""
         rows = self.conn.execute(
-            """SELECT chat_id, chat_name, COUNT(*) as msg_count,
-                      MIN(timestamp) as first_msg, MAX(timestamp) as last_msg
-               FROM messages
-               GROUP BY chat_id
+            """SELECT m.chat_id,
+                      COALESCE(c.chat_name, m.chat_name) AS chat_name,
+                      c.username AS username,
+                      c.chat_type AS chat_type,
+                      COUNT(*) AS msg_count,
+                      MIN(m.timestamp) AS first_msg,
+                      MAX(m.timestamp) AS last_msg
+               FROM messages m
+               LEFT JOIN chats c ON c.platform = m.platform AND c.chat_id = m.chat_id
+               GROUP BY m.chat_id
                ORDER BY msg_count DESC"""
         ).fetchall()
         return [dict(r) for r in rows]
