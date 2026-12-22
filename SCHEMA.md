@@ -27,3 +27,4 @@ error:
 - query commands usually return lists or dicts inside `data`
 - `status` returns `data.authenticated` plus `data.user`
 - `whoami` returns `data.user`
+- `tg export -f json|yaml` expands `raw_json` from a JSON string into an object when present
