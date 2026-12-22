@@ -16,16 +16,17 @@ log = logging.getLogger(__name__)
 
 _CREATE_TABLE = """
 CREATE TABLE IF NOT EXISTS messages (
-    id            INTEGER PRIMARY KEY AUTOINCREMENT,
-    platform      TEXT    NOT NULL DEFAULT 'telegram',
-    chat_id       INTEGER NOT NULL,
-    chat_name     TEXT,
-    msg_id        INTEGER NOT NULL,
-    sender_id     INTEGER,
-    sender_name   TEXT,
-    content       TEXT,
-    timestamp     TEXT    NOT NULL,
-    raw_json      TEXT,
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    platform        TEXT    NOT NULL DEFAULT 'telegram',
+    chat_id         INTEGER NOT NULL,
+    chat_name       TEXT,
+    msg_id          INTEGER NOT NULL,
+    sender_id       INTEGER,
+    sender_name     TEXT,
+    content         TEXT,
+    timestamp       TEXT    NOT NULL,
+    reply_to_msg_id INTEGER,
+    raw_json        TEXT,
     UNIQUE(platform, chat_id, msg_id)
 );
 """
@@ -64,6 +65,14 @@ class MessageDB:
         self.conn.row_factory = sqlite3.Row
         self.conn.execute("PRAGMA journal_mode=WAL")
         self.conn.executescript(_CREATE_TABLE + _CREATE_INDEX)
+        self._migrate_schema()
+
+    def _migrate_schema(self) -> None:
+        """Apply idempotent schema migrations for existing SQLite databases."""
+        cols = {row[1] for row in self.conn.execute("PRAGMA table_info(messages)").fetchall()}
+        if "reply_to_msg_id" not in cols:
+            self.conn.execute("ALTER TABLE messages ADD COLUMN reply_to_msg_id INTEGER")
+            self.conn.commit()
 
     def __enter__(self):
         return self
@@ -113,12 +122,13 @@ class MessageDB:
         sender_name: str | None,
         content: str | None,
         timestamp: datetime,
+        reply_to_msg_id: int | None = None,
         raw_json: dict[str, Any] | None = None,
     ) -> bool:
         """Insert a message, returns True if inserted (not duplicate)."""
         try:
             cursor = self.conn.execute(
-                """INSERT OR IGNORE INTO messages
+                """INSERT INTO messages
                    (
                        platform,
                        chat_id,
@@ -128,9 +138,16 @@ class MessageDB:
                        sender_name,
                        content,
                        timestamp,
+                       reply_to_msg_id,
                        raw_json
                    )
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                   ON CONFLICT(platform, chat_id, msg_id) DO UPDATE SET
+                       reply_to_msg_id = COALESCE(
+                           messages.reply_to_msg_id, excluded.reply_to_msg_id
+                       )
+                   WHERE messages.reply_to_msg_id IS NULL
+                     AND excluded.reply_to_msg_id IS NOT NULL""",
                 (
                     platform,
                     chat_id,
@@ -140,6 +157,7 @@ class MessageDB:
                     sender_name,
                     content,
                     timestamp.isoformat(),
+                    reply_to_msg_id,
                     json.dumps(raw_json, ensure_ascii=False) if raw_json else None,
                 ),
             )
@@ -170,6 +188,7 @@ class MessageDB:
                     if isinstance(m["timestamp"], datetime)
                     else m["timestamp"]
                 ),
+                m.get("reply_to_msg_id"),
                 json.dumps(m["raw_json"], ensure_ascii=False) if m.get("raw_json") else None,
             )
             for m in messages
@@ -177,7 +196,7 @@ class MessageDB:
         try:
             before = self.conn.total_changes
             self.conn.executemany(
-                """INSERT OR IGNORE INTO messages
+                """INSERT INTO messages
                    (
                        platform,
                        chat_id,
@@ -187,9 +206,16 @@ class MessageDB:
                        sender_name,
                        content,
                        timestamp,
+                       reply_to_msg_id,
                        raw_json
                    )
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                   ON CONFLICT(platform, chat_id, msg_id) DO UPDATE SET
+                       reply_to_msg_id = COALESCE(
+                           messages.reply_to_msg_id, excluded.reply_to_msg_id
+                       )
+                   WHERE messages.reply_to_msg_id IS NULL
+                     AND excluded.reply_to_msg_id IS NOT NULL""",
                 rows,
             )
             self.conn.commit()

@@ -22,6 +22,40 @@ class TestInsertMessage:
         db.insert_message(**make_msg(msg_id=2))
         assert db.count() == 2
 
+    def test_schema_migration_adds_reply_to_msg_id(self, tmp_path):
+        import sqlite3
+
+        from tg_cli.db import MessageDB
+
+        db_path = tmp_path / "legacy.db"
+        conn = sqlite3.connect(str(db_path))
+        conn.execute(
+            """CREATE TABLE messages (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                platform TEXT NOT NULL DEFAULT 'telegram',
+                chat_id INTEGER NOT NULL,
+                chat_name TEXT,
+                msg_id INTEGER NOT NULL,
+                sender_id INTEGER,
+                sender_name TEXT,
+                content TEXT,
+                timestamp TEXT NOT NULL,
+                raw_json TEXT,
+                UNIQUE(platform, chat_id, msg_id)
+            )"""
+        )
+        conn.commit()
+        conn.close()
+
+        with MessageDB(db_path=db_path) as migrated:
+            cols = {
+                row[1] for row in migrated.conn.execute("PRAGMA table_info(messages)").fetchall()
+            }
+            assert "reply_to_msg_id" in cols
+            ok = migrated.insert_message(**make_msg(msg_id=2), reply_to_msg_id=1)
+            assert ok is True
+            assert migrated.get_recent(chat_id=100, hours=None, limit=10)[0]["reply_to_msg_id"] == 1
+
 
 # ─────────────────────── insert_batch ───────────────────────
 
