@@ -749,3 +749,65 @@ class TestInfo:
         result = runner.invoke(cli, ["info", "Missing"])
         assert result.exit_code == 0
         assert "Could not find chat" in result.output
+
+
+class TestDownload:
+    def test_download_yaml(self, runner, tmp_path, monkeypatch):
+        import tg_cli.cli.tg as tg_mod
+        import tg_cli.db as db_mod
+
+        db_path = tmp_path / "test.db"
+        with MessageDB(db_path=db_path) as db:
+            db.insert_message(
+                chat_id=123,
+                chat_name="BG OT",
+                msg_id=501835,
+                sender_id=123,
+                sender_name="BG OT",
+                content="[sticker]",
+                timestamp=datetime(2026, 12, 22, 3, 28, 31, tzinfo=timezone.utc),
+            )
+        monkeypatch.setattr(db_mod, "get_db_path", lambda: db_path)
+
+        out_path = tmp_path / "sticker.webm"
+
+        async def fake_download_media(client, chat, msg_id, output_path=None):
+            assert chat == 123
+            assert msg_id == 501835
+            assert output_path == str(out_path)
+            return out_path
+
+        @asynccontextmanager
+        async def fake_connect():
+            yield object()
+
+        monkeypatch.setattr(tg_mod, "connect", fake_connect)
+        monkeypatch.setattr(tg_mod, "download_media", fake_download_media)
+        result = runner.invoke(
+            cli, ["download", "BG OT", "501835", "-o", str(out_path), "--yaml"]
+        )
+        assert result.exit_code == 0
+        data = yaml.safe_load(result.output)["data"]
+        assert data["downloaded"] is True
+        assert data["path"] == str(out_path)
+
+    def test_download_missing_media_yaml(self, runner, tmp_path, monkeypatch):
+        import tg_cli.cli.tg as tg_mod
+        import tg_cli.db as db_mod
+
+        monkeypatch.setattr(db_mod, "get_db_path", lambda: tmp_path / "test.db")
+
+        async def fake_download_media(client, chat, msg_id, output_path=None):
+            return None
+
+        @asynccontextmanager
+        async def fake_connect():
+            yield object()
+
+        monkeypatch.setattr(tg_mod, "connect", fake_connect)
+        monkeypatch.setattr(tg_mod, "download_media", fake_download_media)
+        result = runner.invoke(cli, ["download", "@someuser", "999", "--yaml"])
+        assert result.exit_code != 0
+        payload = yaml.safe_load(result.output)
+        assert payload["ok"] is False
+        assert payload["error"]["code"] == "media_not_found"

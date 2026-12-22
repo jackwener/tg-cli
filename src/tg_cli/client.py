@@ -8,6 +8,7 @@ import random
 from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
+from pathlib import Path
 
 from telethon import TelegramClient, events
 from telethon.errors import FloodWaitError
@@ -241,6 +242,24 @@ async def fetch_history(
     finally:
         if owns_db:
             db.close()
+
+
+async def download_media(
+    client: TelegramClient,
+    chat: str | int,
+    msg_id: int,
+    output_path: str | Path | None = None,
+) -> Path | None:
+    """Download media attached to a specific message in CHAT."""
+    entity = await client.get_entity(chat)
+    msg = await client.get_messages(entity, ids=msg_id)
+    if msg is None or getattr(msg, "media", None) is None:
+        return None
+    target = str(output_path) if output_path is not None else "."
+    downloaded = await client.download_media(msg, file=target)
+    if not downloaded:
+        return None
+    return Path(downloaded)
 
 
 async def sync_all(

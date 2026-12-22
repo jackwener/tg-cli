@@ -151,3 +151,26 @@ async def test_connect_uses_default_credentials_when_env_unset(monkeypatch):
     assert api_hash is not None
     assert isinstance(api_id, int)
     assert len(api_hash) > 0
+
+
+@pytest.mark.asyncio
+async def test_download_media_returns_path_or_none(tmp_path):
+    from tg_cli.client import download_media
+
+    out = tmp_path / "out.bin"
+
+    class DLClient:
+        async def get_entity(self, chat):
+            return FakeEntity(id=1, title="Chat")
+
+        async def get_messages(self, entity, ids):
+            if ids == 1:
+                return type("M", (), {"media": object()})()
+            return type("M", (), {"media": None})()
+
+        async def download_media(self, msg, file):
+            assert file == str(out)
+            return str(out)
+
+    assert await download_media(DLClient(), 1, 1, output_path=out) == out
+    assert await download_media(DLClient(), 1, 2, output_path=out) is None
