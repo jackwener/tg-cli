@@ -228,8 +228,9 @@ class TestTodayHints:
         assert result.exit_code == 0
         assert "No messages today." in result.output
         assert "Latest local message is from" in result.output
-        assert "Run 'tg refresh'" in result.output
-        assert "refresh." in result.output
+        normalized = " ".join(result.output.split())
+        assert "Run 'tg refresh'" in normalized
+        assert "refresh." in normalized
 
     def test_today_shows_empty_db_hint(self, runner, tmp_path, monkeypatch):
         db_path = tmp_path / "test.db"
@@ -468,7 +469,7 @@ class TestExport:
 
         monkeypatch.setattr(db_mod, "get_db_path", lambda: db_path)
         out_file = str(tmp_path / "export.txt")
-        result = runner.invoke(cli, ["export", "TestGroup", "-o", out_file])
+        result = runner.invoke(cli, ["export", "TestGroup", "--offline", "-o", out_file])
         assert result.exit_code == 0
         assert "Exported" in result.output
 
@@ -481,7 +482,9 @@ class TestExport:
 
         monkeypatch.setattr(db_mod, "get_db_path", lambda: db_path)
         out_file = str(tmp_path / "export.json")
-        result = runner.invoke(cli, ["export", "TestGroup", "-f", "json", "-o", out_file])
+        result = runner.invoke(
+            cli, ["export", "TestGroup", "--offline", "-f", "json", "-o", out_file]
+        )
         assert result.exit_code == 0
 
         data = json.loads(Path(out_file).read_text())
@@ -493,7 +496,7 @@ class TestExport:
         import tg_cli.db as db_mod
 
         monkeypatch.setattr(db_mod, "get_db_path", lambda: db_path)
-        result = runner.invoke(cli, ["export", "NonexistentGroup"])
+        result = runner.invoke(cli, ["export", "NonexistentGroup", "--offline"])
         assert result.exit_code == 0
         assert "not found" in result.output
 
@@ -503,12 +506,78 @@ class TestExport:
 
         monkeypatch.setattr(db_mod, "get_db_path", lambda: db_path)
         out_file = str(tmp_path / "export.yaml")
-        result = runner.invoke(cli, ["export", "TestGroup", "-f", "yaml", "-o", out_file])
+        result = runner.invoke(
+            cli, ["export", "TestGroup", "--offline", "-f", "yaml", "-o", out_file]
+        )
         assert result.exit_code == 0
 
         data = yaml.safe_load(Path(out_file).read_text())
         assert isinstance(data, list)
         assert data[0]["chat_name"] == "TestGroup"
+
+    def test_export_auto_syncs_and_expands_raw_json(self, runner, tmp_path, monkeypatch):
+        import tg_cli.cli.data as data_mod
+        import tg_cli.db as db_mod
+
+        db_path = tmp_path / "test.db"
+        MessageDB(db_path=db_path).close()
+        monkeypatch.setattr(db_mod, "get_db_path", lambda: db_path)
+
+        async def fake_sync_and_resolve(chat, *, limit, on_progress=None):
+            assert chat == "@BoYanZh"
+            assert limit == 50
+            with MessageDB(db_path=db_path) as db:
+                db.insert_message(
+                    chat_id=878452757,
+                    chat_name="BoYan Zh",
+                    msg_id=1,
+                    sender_id=878452757,
+                    sender_name="BoYan Zh",
+                    content="[photo]",
+                    timestamp=datetime.now(timezone.utc),
+                    raw_json={"media_type": "photo"},
+                )
+            return 878452757, 1
+
+        monkeypatch.setattr(data_mod, "sync_chat_and_resolve", fake_sync_and_resolve)
+        result = runner.invoke(cli, ["export", "@BoYanZh", "-n", "50", "-f", "json"])
+        assert result.exit_code == 0
+        data = json.loads(result.output)
+        assert data[0]["content"] == "[photo]"
+        assert isinstance(data[0]["raw_json"], dict)
+        assert data[0]["raw_json"]["media_type"] == "photo"
+
+    def test_export_falls_back_to_cache_when_sync_fails(self, runner, populated_db, monkeypatch):
+        db, db_path = populated_db
+        import tg_cli.cli.data as data_mod
+        import tg_cli.db as db_mod
+
+        monkeypatch.setattr(db_mod, "get_db_path", lambda: db_path)
+
+        async def boom(chat, *, limit, on_progress=None):
+            raise RuntimeError("offline")
+
+        monkeypatch.setattr(data_mod, "sync_chat_and_resolve", boom)
+        result = runner.invoke(cli, ["export", "TestGroup"])
+        assert result.exit_code == 0
+        assert "exporting local cache" in result.output
+        assert "Alice:" in result.output
+
+    def test_format_export_line_rich_styles_sender_and_media(self):
+        from tg_cli.cli.data import _format_export_line_rich
+
+        line_media = _format_export_line_rich(
+            {
+                "timestamp": "2026-12-22T03:28:31+00:00",
+                "sender_id": 1,
+                "sender_name": "BoYan Zh",
+                "content": "[sticker 😺]",
+                "reply_to_msg_id": 1,
+            }
+        )
+        assert line_media.plain == "[2026-12-22T03:28:31] BoYan Zh (↩1): [sticker 😺]"
+        assert any(s.style == "dim" for s in line_media.spans)
+        assert any(s.style == "italic yellow" for s in line_media.spans)
 
 
 class TestHelp:

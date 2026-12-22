@@ -67,23 +67,24 @@ tg send CHAT "Hello!"             # Send a message
 tg search "Rust"                     # Search stored messages
 tg search "Rust" -c "牛油果" --yaml  # Filter by chat + preferred YAML output
 tg search "Rust|Golang" --regex      # Regex search
-tg search "Rust" --sync-first --yaml # Refresh before querying
+tg search "Rust" --live --yaml       # Refresh before querying (--sync-first alias)
 tg recent --hours 24 -n 20 --yaml    # Browse latest messages
-tg recent --hours 24 --sync-first    # Refresh before browsing recent
+tg recent --hours 24 --live          # Refresh before browsing recent
 tg filter "Rust,Golang,Java"         # Multi-keyword filter (today)
 tg filter "招聘,remote" --hours 48   # Filter last N hours
-tg today --sync-first                # Refresh before reading today's messages
+tg today --live                      # Refresh before reading today's messages
 tg stats --sync-first                # Refresh before aggregate stats
-tg top -c "牛油果" --hours 24 --sync-first
-tg timeline --by hour --sync-first   # Activity bar chart
+tg top -c "牛油果" --hours 24 --live
+tg timeline --by hour --live         # Activity bar chart
 ```
 
 ### Data Management
 
 ```bash
-tg export CHAT -f json -o out.json   # Export messages
-tg export CHAT --hours 24            # Export last 24 hours
-tg purge CHAT -y                     # Delete stored messages
+tg export @username -f json -o out.json  # Auto-resolves & incrementally syncs, then exports
+tg export CHAT --hours 24                # Colorized on TTY, pipe-safe when redirected
+tg export CHAT --offline -n 100 -f json  # Read local cache only (--no-sync alias)
+tg purge CHAT -y                         # Delete stored messages
 ```
 
 ## Structured Output
