@@ -154,8 +154,21 @@ def tg_sync(chat: str, limit: int, as_json: bool, as_yaml: bool):
     type=int,
     help="Max number of chats to sync per run (default: all)",
 )
+@click.option(
+    "--active-days",
+    default=None,
+    type=int,
+    help="Only sync dialogs active within the last N days (default: all)",
+)
 @structured_output_options
-def tg_sync_all(limit: int, delay: float, max_chats: int | None, as_json: bool, as_yaml: bool):
+def tg_sync_all(
+    limit: int,
+    delay: float,
+    max_chats: int | None,
+    active_days: int | None,
+    as_json: bool,
+    as_yaml: bool,
+):
     """Sync all currently available Telegram dialogs with a single connection."""
 
     async def _run():
@@ -171,9 +184,10 @@ def tg_sync_all(limit: int, delay: float, max_chats: int | None, as_json: bool, 
 
             on_chat_done = _on_chat_done
 
-        return await sync_all_dialogs(
-            limit=limit, on_chat_done=on_chat_done, delay=delay, max_chats=max_chats
-        )
+        kwargs = dict(limit=limit, on_chat_done=on_chat_done, delay=delay, max_chats=max_chats)
+        if active_days is not None:
+            kwargs["active_days"] = active_days
+        return await sync_all_dialogs(**kwargs)
 
     results = asyncio.run(_run())
     total_new = sum(results.values())
@@ -197,8 +211,21 @@ def tg_sync_all(limit: int, delay: float, max_chats: int | None, as_json: bool, 
     type=int,
     help="Max number of chats to sync per run (default: all)",
 )
+@click.option(
+    "--active-days",
+    default=None,
+    type=int,
+    help="Only sync dialogs active within the last N days (default: all)",
+)
 @structured_output_options
-def tg_refresh(limit: int, delay: float, max_chats: int | None, as_json: bool, as_yaml: bool):
+def tg_refresh(
+    limit: int,
+    delay: float,
+    max_chats: int | None,
+    active_days: int | None,
+    as_json: bool,
+    as_yaml: bool,
+):
     """Refresh the local cache from all current Telegram dialogs."""
 
     async def _run():
@@ -214,9 +241,10 @@ def tg_refresh(limit: int, delay: float, max_chats: int | None, as_json: bool, a
 
             on_chat_done = _on_chat_done
 
-        return await sync_all_dialogs(
-            limit=limit, on_chat_done=on_chat_done, delay=delay, max_chats=max_chats
-        )
+        kwargs = dict(limit=limit, on_chat_done=on_chat_done, delay=delay, max_chats=max_chats)
+        if active_days is not None:
+            kwargs["active_days"] = active_days
+        return await sync_all_dialogs(**kwargs)
 
     results = asyncio.run(_run())
     total_new = sum(results.values())

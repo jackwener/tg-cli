@@ -151,3 +151,69 @@ async def test_connect_uses_default_credentials_when_env_unset(monkeypatch):
     assert api_hash is not None
     assert isinstance(api_id, int)
     assert len(api_hash) > 0
+
+
+@pytest.mark.asyncio
+async def test_sync_all_skips_unchanged_and_inactive_dialogs(db):
+    from datetime import timedelta
+
+    now = datetime.now(timezone.utc)
+
+    @dataclass
+    class SmartDialog:
+        entity: FakeEntity
+        name: str
+        message: object
+        date: datetime
+
+    db.insert_message(
+        chat_id=100,
+        chat_name="UpToDate",
+        msg_id=50,
+        sender_id=1,
+        sender_name="Alice",
+        content="latest",
+        timestamp=now,
+    )
+
+    dialogs = [
+        SmartDialog(
+            entity=FakeEntity(id=100, title="UpToDate"),
+            name="UpToDate",
+            message=FakeMessage(id=50, sender_id=1, text="latest", date=now),
+            date=now,
+        ),
+        SmartDialog(
+            entity=FakeEntity(id=200, title="OldGroup"),
+            name="OldGroup",
+            message=FakeMessage(id=5, sender_id=1, text="old", date=now - timedelta(days=90)),
+            date=now - timedelta(days=90),
+        ),
+        SmartDialog(
+            entity=FakeEntity(id=300, title="ActiveNew"),
+            name="ActiveNew",
+            message=FakeMessage(id=12, sender_id=2, text="fresh", date=now),
+            date=now,
+        ),
+    ]
+
+    fetched_ids: list[int] = []
+
+    class TrackingClient(FakeClient):
+        async def iter_messages(self, entity, limit: int, min_id: int = 0):
+            fetched_ids.append(entity.id)
+            async for msg in super().iter_messages(entity, limit=limit, min_id=min_id):
+                yield msg
+
+    client = TrackingClient(
+        dialogs=dialogs,
+        messages_by_chat={
+            100: [FakeMessage(id=50, sender_id=1, text="latest", date=now)],
+            200: [FakeMessage(id=5, sender_id=1, text="old", date=now - timedelta(days=90))],
+            300: [FakeMessage(id=12, sender_id=2, text="fresh", date=now)],
+        },
+    )
+
+    results = await sync_all(client, db, limit_per_chat=10, delay=0, active_days=30)
+    assert fetched_ids == [300]
+    assert results == {"UpToDate": 0, "OldGroup": 0, "ActiveNew": 1}

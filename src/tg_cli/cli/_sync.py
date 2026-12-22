@@ -15,6 +15,7 @@ async def sync_all_dialogs(
     on_chat_done: Callable[[str, int, int], None] | None = None,
     delay: float = 1.0,
     max_chats: int | None = None,
+    active_days: int | None = None,
 ) -> dict[str, int]:
     """Sync all dialogs available to the current Telegram account."""
     with MessageDB() as db:
@@ -26,6 +27,7 @@ async def sync_all_dialogs(
                 on_chat_done=on_chat_done,
                 delay=delay,
                 max_chats=max_chats,
+                active_days=active_days,
             )
 
 
