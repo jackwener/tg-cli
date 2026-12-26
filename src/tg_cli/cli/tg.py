@@ -11,6 +11,7 @@ from ..client import connect, fetch_history, get_chat_info, list_chats, listen
 from ..console import console
 from ..db import MessageDB
 from ._chat import _parse_chat, resolve_chat_id_or_print
+from ._negative_ids import NegativeIdCommand
 from ._output import (
     default_structured_format,
     dump_structured,
@@ -68,7 +69,7 @@ def tg_chats(chat_type: str | None, as_json: bool, as_yaml: bool):
     console.print(f"\nTotal: {len(chats)} chats")
 
 
-@tg_group.command("history")
+@tg_group.command("history", cls=NegativeIdCommand)
 @click.argument("chat")
 @click.option("-n", "--limit", default=1000, help="Max messages to fetch")
 @structured_output_options
@@ -100,7 +101,7 @@ def tg_history(chat: str, limit: int, as_json: bool, as_yaml: bool):
     console.print(f"\n[green]\u2713[/green] Stored {count} messages from {chat}")
 
 
-@tg_group.command("sync")
+@tg_group.command("sync", cls=NegativeIdCommand)
 @click.argument("chat")
 @click.option("-n", "--limit", default=5000, help="Max messages per sync")
 @structured_output_options
@@ -239,7 +240,7 @@ def tg_refresh(limit: int, delay: float, max_chats: int | None, as_json: bool, a
         console.print(f"[dim]Most recently updated: {', '.join(updated[:5])}[/dim]")
 
 
-@tg_group.command("listen")
+@tg_group.command("listen", cls=NegativeIdCommand)
 @click.argument("chats", nargs=-1)
 @click.option("--persist", is_flag=True, help="Reconnect automatically if the connection drops")
 @click.option(
@@ -286,7 +287,7 @@ def tg_listen(chats: tuple[str, ...], persist: bool, retry_seconds: int):
         time.sleep(retry_seconds)
 
 
-@tg_group.command("info")
+@tg_group.command("info", cls=NegativeIdCommand)
 @click.argument("chat")
 @structured_output_options
 def tg_info(chat: str, as_json: bool, as_yaml: bool):
@@ -392,7 +393,7 @@ def tg_status(as_json: bool, as_yaml: bool):
         console.print(f"[dim]@{info['username']}[/dim]")
 
 
-@tg_group.command("send")
+@tg_group.command("send", cls=NegativeIdCommand)
 @click.argument("chat")
 @click.argument("message")
 @click.option("-r", "--reply", type=int, default=None, help="Message ID to reply to")
@@ -427,7 +428,7 @@ def tg_send(
     console.print(f"[green]\u2713[/green] Message sent (id: {msg.id})")
 
 
-@tg_group.command("edit")
+@tg_group.command("edit", cls=NegativeIdCommand)
 @click.argument("chat")
 @click.argument("msg_id", type=int)
 @click.argument("new_text")
@@ -452,7 +453,7 @@ def tg_edit(chat: str, msg_id: int, new_text: str, no_preview: bool, as_json: bo
     console.print(f"[green]\u2713[/green] Message {msg_id} edited")
 
 
-@tg_group.command("delete")
+@tg_group.command("delete", cls=NegativeIdCommand)
 @click.argument("chat")
 @click.argument("msg_ids", nargs=-1, type=int, required=True)
 @structured_output_options

@@ -749,3 +749,51 @@ class TestInfo:
         result = runner.invoke(cli, ["info", "Missing"])
         assert result.exit_code == 0
         assert "Could not find chat" in result.output
+
+
+class TestNegativeChatIds:
+    """Negative numeric chat IDs must be read as CHAT, not as options (#5)."""
+
+    @pytest.mark.parametrize(
+        ("command", "args", "expected"),
+        [
+            ("history", ["-1002059364160", "-n", "3"], {"chat": "-1002059364160", "limit": 3}),
+            ("history", ["-n", "3", "-1002059364160"], {"chat": "-1002059364160", "limit": 3}),
+            ("history", ["-n", "-1", "-1002059364160"], {"chat": "-1002059364160", "limit": -1}),
+            ("history", ["--", "-1002059364160"], {"chat": "-1002059364160"}),
+            ("sync", ["-1002059364160"], {"chat": "-1002059364160"}),
+            ("info", ["-1002059364160", "--json"], {"chat": "-1002059364160", "as_json": True}),
+            ("send", ["-1002059364160", "hi"], {"chat": "-1002059364160", "message": "hi"}),
+            ("edit", ["-1002059364160", "5", "new"], {"chat": "-1002059364160", "msg_id": 5}),
+            ("delete", ["-1002059364160", "5"], {"chat": "-1002059364160", "msg_ids": (5,)}),
+            (
+                "listen",
+                ["-1002059364160", "-1009876543210"],
+                {"chats": ("-1002059364160", "-1009876543210")},
+            ),
+            ("export", ["-1002059364160", "-f", "json"], {"chat": "-1002059364160", "fmt": "json"}),
+            ("purge", ["-1002059364160", "--yes"], {"chat": "-1002059364160", "yes": True}),
+        ],
+    )
+    def test_negative_chat_id_is_positional(self, command, args, expected):
+        import click
+
+        cmd = cli.commands[command]
+        ctx = click.Context(cmd)
+        cmd.parse_args(ctx, list(args))
+        for key, value in expected.items():
+            assert ctx.params[key] == value
+
+    def test_unknown_option_still_rejected(self, runner):
+        result = runner.invoke(cli, ["history", "--bogus"])
+        assert result.exit_code == 2
+        assert "No such option: --bogus" in result.output
+
+    def test_named_chat_unchanged(self):
+        import click
+
+        cmd = cli.commands["history"]
+        ctx = click.Context(cmd)
+        cmd.parse_args(ctx, ["SomeChat", "-n", "2"])
+        assert ctx.params["chat"] == "SomeChat"
+        assert ctx.params["limit"] == 2

@@ -5,6 +5,7 @@ import click
 from ..console import console
 from ..db import MessageDB
 from ._chat import resolve_chat_id_or_print
+from ._negative_ids import NegativeIdCommand
 from ._output import default_structured_format, dump_structured, error_payload
 
 
@@ -13,7 +14,7 @@ def data_group():
     """Data management commands (registered at top-level)."""
 
 
-@data_group.command("export")
+@data_group.command("export", cls=NegativeIdCommand)
 @click.argument("chat")
 @click.option("-f", "--format", "fmt", type=click.Choice(["text", "json", "yaml"]), default="text")
 @click.option("-o", "--output", "output_file", help="Output file path")
@@ -62,7 +63,7 @@ def export(chat: str, fmt: str, output_file: str | None, hours: int | None):
         console.print(content)
 
 
-@data_group.command("purge")
+@data_group.command("purge", cls=NegativeIdCommand)
 @click.argument("chat")
 @click.option("-y", "--yes", is_flag=True, help="Skip confirmation")
 def purge(chat: str, yes: bool):
