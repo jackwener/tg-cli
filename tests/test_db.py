@@ -22,6 +22,24 @@ class TestInsertMessage:
         db.insert_message(**make_msg(msg_id=2))
         assert db.count() == 2
 
+    def test_empty_content_backfills_on_conflict(self, db):
+        db.insert_message(**make_msg(msg_id=10, content=""))
+        updated = db.insert_message(
+            **make_msg(msg_id=10, content="[sticker 😺]"),
+            raw_json={"media_type": "sticker", "sticker_alt": "😺"},
+        )
+        assert updated is True
+        msgs = db.get_recent(chat_id=100, hours=None, limit=10)
+        assert msgs[0]["content"] == "[sticker 😺]"
+        assert '"sticker_alt": "😺"' in msgs[0]["raw_json"]
+
+        dup = db.insert_message(
+            **make_msg(msg_id=10, content="should not overwrite"),
+            raw_json={"media_type": "other"},
+        )
+        assert dup is False
+        assert db.get_recent(chat_id=100, hours=None, limit=10)[0]["content"] == "[sticker 😺]"
+
 
 # ─────────────────────── insert_batch ───────────────────────
 

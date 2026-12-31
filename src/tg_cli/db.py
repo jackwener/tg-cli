@@ -118,7 +118,7 @@ class MessageDB:
         """Insert a message, returns True if inserted (not duplicate)."""
         try:
             cursor = self.conn.execute(
-                """INSERT OR IGNORE INTO messages
+                """INSERT INTO messages
                    (
                        platform,
                        chat_id,
@@ -130,7 +130,23 @@ class MessageDB:
                        timestamp,
                        raw_json
                    )
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                   ON CONFLICT(platform, chat_id, msg_id) DO UPDATE SET
+                       content = CASE
+                           WHEN (messages.content IS NULL OR messages.content = '')
+                                AND excluded.content IS NOT NULL
+                                AND excluded.content != ''
+                           THEN excluded.content
+                           ELSE messages.content
+                       END,
+                       raw_json = COALESCE(messages.raw_json, excluded.raw_json)
+                   WHERE (
+                       (messages.content IS NULL OR messages.content = '')
+                       AND excluded.content IS NOT NULL
+                       AND excluded.content != ''
+                   ) OR (
+                       messages.raw_json IS NULL AND excluded.raw_json IS NOT NULL
+                   )""",
                 (
                     platform,
                     chat_id,
@@ -177,7 +193,7 @@ class MessageDB:
         try:
             before = self.conn.total_changes
             self.conn.executemany(
-                """INSERT OR IGNORE INTO messages
+                """INSERT INTO messages
                    (
                        platform,
                        chat_id,
@@ -189,7 +205,23 @@ class MessageDB:
                        timestamp,
                        raw_json
                    )
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                   ON CONFLICT(platform, chat_id, msg_id) DO UPDATE SET
+                       content = CASE
+                           WHEN (messages.content IS NULL OR messages.content = '')
+                                AND excluded.content IS NOT NULL
+                                AND excluded.content != ''
+                           THEN excluded.content
+                           ELSE messages.content
+                       END,
+                       raw_json = COALESCE(messages.raw_json, excluded.raw_json)
+                   WHERE (
+                       (messages.content IS NULL OR messages.content = '')
+                       AND excluded.content IS NOT NULL
+                       AND excluded.content != ''
+                   ) OR (
+                       messages.raw_json IS NULL AND excluded.raw_json IS NOT NULL
+                   )""",
                 rows,
             )
             self.conn.commit()

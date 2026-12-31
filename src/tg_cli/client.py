@@ -11,7 +11,24 @@ from datetime import datetime, timezone
 
 from telethon import TelegramClient, events
 from telethon.errors import FloodWaitError
-from telethon.tl.types import Channel, Chat, User
+from telethon.tl.types import (
+    Channel,
+    Chat,
+    DocumentAttributeAnimated,
+    DocumentAttributeAudio,
+    DocumentAttributeFilename,
+    DocumentAttributeSticker,
+    DocumentAttributeVideo,
+    MessageMediaContact,
+    MessageMediaDocument,
+    MessageMediaGeo,
+    MessageMediaGeoLive,
+    MessageMediaPhoto,
+    MessageMediaPoll,
+    MessageMediaVenue,
+    MessageMediaWebPage,
+    User,
+)
 
 from .config import (
     get_api_hash,
@@ -43,6 +60,114 @@ def _get_sender_name(sender: User | Channel | Chat | None) -> str | None:
         name = " ".join(p for p in parts if p)
         return name or sender.username or str(sender.id)
     return getattr(sender, "title", None) or str(sender.id)
+
+
+def _extract_media_metadata(media: object) -> dict[str, object] | None:
+    """Extract concise structured metadata for non-text Telegram media."""
+    if media is None:
+        return None
+    if isinstance(media, MessageMediaPhoto):
+        return {"media_type": "photo"}
+    if isinstance(media, MessageMediaDocument):
+        doc = getattr(media, "document", None)
+        attrs = getattr(doc, "attributes", None) or []
+        mime_type = getattr(doc, "mime_type", None)
+
+        sticker_attr = None
+        animated = False
+        video = False
+        audio_attr = None
+        filename = None
+        for attr in attrs:
+            if isinstance(attr, DocumentAttributeSticker):
+                sticker_attr = attr
+            elif isinstance(attr, DocumentAttributeAnimated):
+                animated = True
+            elif isinstance(attr, DocumentAttributeVideo):
+                video = True
+            elif isinstance(attr, DocumentAttributeAudio):
+                audio_attr = attr
+            elif isinstance(attr, DocumentAttributeFilename):
+                filename = getattr(attr, "file_name", None)
+
+        if sticker_attr is not None:
+            meta: dict[str, object] = {"media_type": "sticker"}
+            alt = getattr(sticker_attr, "alt", "") or ""
+            if alt:
+                meta["sticker_alt"] = alt
+            if mime_type == "application/x-tgsticker" or (
+                filename and filename.lower().endswith(".tgs")
+            ):
+                meta["sticker_format"] = "animated"
+            elif video or mime_type == "video/webm" or (
+                filename and filename.lower().endswith(".webm")
+            ):
+                meta["sticker_format"] = "video"
+            else:
+                meta["sticker_format"] = "static"
+            stickerset = getattr(sticker_attr, "stickerset", None)
+            set_id = getattr(stickerset, "id", None)
+            if set_id is not None:
+                meta["sticker_set_id"] = str(set_id)
+            if filename:
+                meta["file_name"] = filename
+            if mime_type:
+                meta["mime_type"] = mime_type
+            return meta
+
+        if animated:
+            meta = {"media_type": "gif"}
+        elif audio_attr is not None:
+            meta = {"media_type": "voice" if getattr(audio_attr, "voice", False) else "audio"}
+        elif video:
+            meta = {"media_type": "video"}
+        else:
+            meta = {"media_type": "document"}
+        if filename:
+            meta["file_name"] = filename
+        if mime_type:
+            meta["mime_type"] = mime_type
+        return meta
+
+    if isinstance(media, (MessageMediaGeo, MessageMediaGeoLive, MessageMediaVenue)):
+        return {"media_type": "location"}
+    if isinstance(media, MessageMediaContact):
+        return {"media_type": "contact"}
+    if isinstance(media, MessageMediaPoll):
+        return {"media_type": "poll"}
+    if isinstance(media, MessageMediaWebPage):
+        return {"media_type": "webpage"}
+    return {"media_type": type(media).__name__}
+
+
+def _describe_media(media: object) -> str:
+    """Return a concise placeholder label for non-text Telegram media."""
+    meta = _extract_media_metadata(media)
+    if not meta:
+        return ""
+    media_type = str(meta.get("media_type") or "")
+    if media_type == "sticker":
+        alt = str(meta.get("sticker_alt") or "")
+        return f"[sticker {alt}]".strip() if alt else "[sticker]"
+    if media_type == "document":
+        filename = meta.get("file_name")
+        return f"[file: {filename}]" if filename else "[document]"
+    if media_type in {"photo", "video", "voice", "audio", "gif", "location", "contact", "poll"}:
+        return f"[{media_type}]"
+    if media_type == "webpage":
+        return "[webpage]"
+    return f"[media: {media_type}]"
+
+
+def _extract_message_content(msg: object) -> str:
+    """Extract message text or a concise placeholder when a message only carries media."""
+    text = getattr(msg, "text", None) or getattr(msg, "message", None) or ""
+    if text:
+        return text
+    media = getattr(msg, "media", None)
+    if media is not None:
+        return _describe_media(media)
+    return ""
 
 
 _default_api_warned = False
@@ -186,7 +311,12 @@ async def fetch_history(
         BATCH_SIZE = 200
 
         async for msg in client.iter_messages(entity, limit=limit, min_id=min_id):
-            if msg.text is None and msg.message is None:
+            content = _extract_message_content(msg)
+            if (
+                not content
+                and getattr(msg, "text", None) is None
+                and getattr(msg, "message", None) is None
+            ):
                 continue
 
             # Extract sender name from Telethon's cached _sender (zero API calls)
@@ -202,11 +332,11 @@ async def fetch_history(
                     if sender_name:
                         sender_cache[msg.sender_id] = sender_name
 
-            content = msg.text or msg.message or ""
             ts = msg.date
             if ts and ts.tzinfo is None:
                 ts = ts.replace(tzinfo=timezone.utc)
 
+            media_meta = _extract_media_metadata(getattr(msg, "media", None))
             batch.append(
                 dict(
                     chat_id=chat_id,
@@ -216,6 +346,7 @@ async def fetch_history(
                     sender_name=sender_name,
                     content=content,
                     timestamp=ts or datetime.now(timezone.utc),
+                    raw_json=media_meta,
                 )
             )
 
@@ -342,7 +473,8 @@ async def listen(
                 getattr(chat, "title", None) or getattr(chat, "first_name", None) or "Unknown"
             )
             sender_name = _get_sender_name(sender)
-            content = msg.text or msg.message or ""
+            content = _extract_message_content(msg)
+            media_meta = _extract_media_metadata(getattr(msg, "media", None))
 
             ts = msg.date
             if ts and ts.tzinfo is None:
@@ -356,6 +488,7 @@ async def listen(
                 sender_name=sender_name,
                 content=content,
                 timestamp=ts or datetime.now(timezone.utc),
+                raw_json=media_meta,
             )
 
             time_str = ts.strftime("%H:%M:%S") if ts else "??:??:??"
