@@ -45,6 +45,16 @@ def _get_sender_name(sender: User | Channel | Chat | None) -> str | None:
     return getattr(sender, "title", None) or str(sender.id)
 
 
+def _extract_reply_to_msg_id(msg: object) -> int | None:
+    """Extract the replied-to message ID if present."""
+    reply_to = getattr(msg, "reply_to", None)
+    reply_id = getattr(reply_to, "reply_to_msg_id", None)
+    if isinstance(reply_id, int):
+        return reply_id
+    fallback = getattr(msg, "reply_to_msg_id", None)
+    return fallback if isinstance(fallback, int) else None
+
+
 _default_api_warned = False
 
 
@@ -216,6 +226,7 @@ async def fetch_history(
                     sender_name=sender_name,
                     content=content,
                     timestamp=ts or datetime.now(timezone.utc),
+                    reply_to_msg_id=_extract_reply_to_msg_id(msg),
                 )
             )
 
@@ -356,6 +367,7 @@ async def listen(
                 sender_name=sender_name,
                 content=content,
                 timestamp=ts or datetime.now(timezone.utc),
+                reply_to_msg_id=_extract_reply_to_msg_id(msg),
             )
 
             time_str = ts.strftime("%H:%M:%S") if ts else "??:??:??"

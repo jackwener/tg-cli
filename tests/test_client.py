@@ -151,3 +151,21 @@ async def test_connect_uses_default_credentials_when_env_unset(monkeypatch):
     assert api_hash is not None
     assert isinstance(api_id, int)
     assert len(api_hash) > 0
+
+
+@pytest.mark.asyncio
+async def test_fetch_history_stores_reply_to_msg_id(db):
+    from types import SimpleNamespace
+
+    entity = FakeEntity(id=400, title="ReplyGroup")
+    msg = FakeMessage(id=2, sender_id=1, text="replying", date=datetime.now(timezone.utc))
+    msg.reply_to = SimpleNamespace(reply_to_msg_id=1)
+
+    client = FakeClient(
+        dialogs=[FakeDialog(entity=entity, name="ReplyGroup")],
+        messages_by_chat={400: [msg]},
+    )
+
+    inserted = await fetch_history(client, 400, db=db, limit=10)
+    assert inserted == 1
+    assert db.get_recent(chat_id=400, hours=None, limit=10)[0]["reply_to_msg_id"] == 1
