@@ -22,6 +22,58 @@ class TestInsertMessage:
         db.insert_message(**make_msg(msg_id=2))
         assert db.count() == 2
 
+    def test_senders_table_unifies_renamed_contact_across_queries(self, db):
+        db.insert_message(
+            **make_msg(
+                chat_id=900,
+                chat_name="Old Remark",
+                msg_id=1,
+                sender_id=900,
+                sender_name="Old Remark",
+                content="hello old",
+                hours_ago=2,
+            )
+        )
+        db.insert_message(
+            **make_msg(
+                chat_id=900,
+                chat_name="New Remark",
+                msg_id=2,
+                sender_id=900,
+                sender_name="New Remark",
+                content="hello new",
+                hours_ago=1,
+            )
+        )
+        db.upsert_sender(
+            sender_id=900,
+            display_name="Latest Remark",
+            username="@alice_handle",
+        )
+
+        # Raw stored rows keep historical snapshots untouched
+        raw = db.conn.execute(
+            "SELECT sender_name FROM messages WHERE chat_id = 900 ORDER BY msg_id"
+        ).fetchall()
+        assert [r[0] for r in raw] == ["Old Remark", "New Remark"]
+
+        recent = db.get_recent(chat_id=900, hours=24, limit=10)
+        assert [m["sender_name"] for m in recent] == ["Latest Remark", "Latest Remark"]
+        assert len(db.get_recent(chat_id=900, sender="Latest", hours=24, limit=10)) == 2
+        assert [m["sender_name"] for m in db.search("hello", chat_id=900)] == [
+            "Latest Remark",
+            "Latest Remark",
+        ]
+        assert [m["sender_name"] for m in db.search_regex(r"hello", chat_id=900)] == [
+            "Latest Remark",
+            "Latest Remark",
+        ]
+        assert [m["sender_name"] for m in db.get_today(chat_id=900)] == [
+            "Latest Remark",
+            "Latest Remark",
+        ]
+        assert db.top_senders(chat_id=900)[0]["sender_name"] == "Latest Remark"
+
 
 # ─────────────────────── insert_batch ───────────────────────
 

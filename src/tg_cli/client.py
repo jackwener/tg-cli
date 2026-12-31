@@ -177,9 +177,16 @@ async def fetch_history(
             getattr(entity, "title", None) or getattr(entity, "first_name", None) or str(chat)
         )
         chat_id = entity.id
+        if isinstance(entity, User):
+            db.upsert_sender(
+                sender_id=chat_id,
+                display_name=_get_sender_name(entity),
+                username=getattr(entity, "username", None),
+            )
 
         # Lazy sender name resolution — avoids risky iter_participants API
         sender_cache: dict[int, str] = {}
+        sender_updates: dict[int, dict[str, object]] = {}
 
         batch: list[dict] = []
         inserted_count = 0
@@ -199,6 +206,13 @@ async def fetch_history(
                     cached = getattr(msg, "_sender", None) or getattr(msg, "sender", None)
                     if cached:
                         sender_name = _get_sender_name(cached)
+                        sender_username = getattr(cached, "username", None)
+                        if sender_name or sender_username:
+                            sender_updates[msg.sender_id] = {
+                                "sender_id": msg.sender_id,
+                                "display_name": sender_name,
+                                "username": sender_username,
+                            }
                     if sender_name:
                         sender_cache[msg.sender_id] = sender_name
 
@@ -220,6 +234,9 @@ async def fetch_history(
             )
 
             if len(batch) >= BATCH_SIZE:
+                if sender_updates:
+                    db.upsert_senders_batch(list(sender_updates.values()))
+                    sender_updates.clear()
                 inserted_count += db.insert_batch(batch)
                 batch.clear()
                 if on_progress:
@@ -230,6 +247,9 @@ async def fetch_history(
                     await asyncio.sleep(batch_delay + jitter)
 
         # Flush remaining
+        if sender_updates:
+            db.upsert_senders_batch(list(sender_updates.values()))
+            sender_updates.clear()
         if batch:
             inserted_count += db.insert_batch(batch)
 
@@ -342,6 +362,12 @@ async def listen(
                 getattr(chat, "title", None) or getattr(chat, "first_name", None) or "Unknown"
             )
             sender_name = _get_sender_name(sender)
+            if msg.sender_id and sender is not None:
+                db.upsert_sender(
+                    sender_id=msg.sender_id,
+                    display_name=sender_name,
+                    username=getattr(sender, "username", None),
+                )
             content = msg.text or msg.message or ""
 
             ts = msg.date

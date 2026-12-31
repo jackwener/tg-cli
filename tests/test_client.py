@@ -151,3 +151,37 @@ async def test_connect_uses_default_credentials_when_env_unset(monkeypatch):
     assert api_hash is not None
     assert isinstance(api_id, int)
     assert len(api_hash) > 0
+
+
+@pytest.mark.asyncio
+async def test_fetch_history_updates_senders_for_renamed_contact(db):
+    from telethon.tl.types import User
+
+    db.insert_message(
+        chat_id=555,
+        chat_name="Old Name",
+        msg_id=1,
+        sender_id=555,
+        sender_name="Old Name",
+        content="first",
+        timestamp=datetime.now(timezone.utc),
+    )
+    renamed_user = User(id=555, first_name="New", last_name="Remark", username="alice_handle")
+
+    class RenamedClient(FakeClient):
+        async def get_entity(self, chat):
+            return renamed_user
+
+        async def iter_messages(self, entity, limit: int, min_id: int = 0):
+            yield FakeMessage(
+                id=2,
+                sender_id=555,
+                text="second",
+                date=datetime.now(timezone.utc),
+                _sender=renamed_user,
+            )
+
+    inserted = await fetch_history(RenamedClient([], {}), 555, db=db, limit=10, min_id=1)
+    assert inserted == 1
+    rows = db.get_recent(chat_id=555, hours=None, limit=10)
+    assert [r["sender_name"] for r in rows] == ["New Remark", "New Remark"]
