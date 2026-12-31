@@ -7,7 +7,7 @@ import click
 from rich.progress import Progress, SpinnerColumn, TextColumn
 from rich.table import Table
 
-from ..client import connect, fetch_history, get_chat_info, list_chats, listen
+from ..client import connect, download_media, fetch_history, get_chat_info, list_chats, listen
 from ..console import console
 from ..db import MessageDB
 from ._chat import _parse_chat, resolve_chat_id_or_print
@@ -390,6 +390,41 @@ def tg_status(as_json: bool, as_yaml: bool):
     console.print(f"[green]✓[/green] Authenticated as [bold]{name or info['id']}[/bold]")
     if info["username"]:
         console.print(f"[dim]@{info['username']}[/dim]")
+
+
+@tg_group.command("download")
+@click.argument("chat")
+@click.argument("msg_id", type=int)
+@click.option("-o", "--output", "output_path", default=None, help="Output file path or directory")
+@structured_output_options
+def tg_download(chat: str, msg_id: int, output_path: str | None, as_json: bool, as_yaml: bool):
+    """Download media from a message. CHAT MSG_ID [-o PATH]."""
+
+    async def _run():
+        with MessageDB() as db:
+            local_chat_id = db.resolve_chat_id(chat)
+        target = local_chat_id if local_chat_id is not None else _parse_chat(chat)
+        async with connect() as client:
+            return await download_media(client, target, msg_id, output_path=output_path)
+
+    path = asyncio.run(_run())
+    if path is None:
+        fmt = default_structured_format(as_json=as_json, as_yaml=as_yaml)
+        if fmt is not None:
+            click.echo(
+                dump_structured(
+                    error_payload("media_not_found", f"No media found for {chat} #{msg_id}."),
+                    fmt=fmt,
+                )
+            )
+            raise SystemExit(1) from None
+        console.print(f"[yellow]No media found for {chat} #{msg_id}.[/yellow]")
+        return
+
+    payload = {"downloaded": True, "path": str(path), "chat": chat, "msg_id": msg_id}
+    if emit_structured(payload, as_json=as_json, as_yaml=as_yaml):
+        return
+    console.print(f"[green]✓[/green] Downloaded to {path}")
 
 
 @tg_group.command("send")
