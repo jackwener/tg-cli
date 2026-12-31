@@ -40,7 +40,13 @@ def _maybe_sync_first(chat: str | None, sync_first: bool, sync_limit: int) -> No
 @click.option("-s", "--sender", help="Filter by sender name")
 @click.option("--hours", type=int, help="Only search messages within N hours")
 @click.option("--regex", "use_regex", is_flag=True, help="Treat KEYWORD as a regex pattern")
-@click.option("--sync-first", is_flag=True, help="Refresh local cache before searching")
+@click.option(
+    "--sync-first",
+    "--live",
+    "sync_first",
+    is_flag=True,
+    help="Sync from Telegram before searching",
+)
 @click.option(
     "--sync-limit",
     default=5000,
@@ -126,8 +132,10 @@ def search(
 @click.option("--hours", type=int, default=24, show_default=True, help="Only show last N hours")
 @click.option(
     "--sync-first",
+    "--live",
+    "sync_first",
     is_flag=True,
-    help="Refresh local cache before reading recent messages",
+    help="Sync from Telegram before reading recent messages",
 )
 @click.option(
     "--sync-limit",
@@ -227,8 +235,10 @@ def stats(sync_first: bool, sync_limit: int, as_json: bool, as_yaml: bool):
 @click.option("--hours", type=int, help="Only count messages within N hours")
 @click.option(
     "--sync-first",
+    "--live",
+    "sync_first",
     is_flag=True,
-    help="Refresh local cache before calculating top senders",
+    help="Sync from Telegram before calculating top senders",
 )
 @click.option(
     "--sync-limit",
@@ -290,8 +300,10 @@ def top(
 @click.option("--by", "granularity", type=click.Choice(["day", "hour"]), default="day")
 @click.option(
     "--sync-first",
+    "--live",
+    "sync_first",
     is_flag=True,
-    help="Refresh local cache before building the timeline",
+    help="Sync from Telegram before building the timeline",
 )
 @click.option(
     "--sync-limit",
@@ -342,8 +354,10 @@ def timeline(
 @click.option("-c", "--chat", help="Filter by chat name")
 @click.option(
     "--sync-first",
+    "--live",
+    "sync_first",
     is_flag=True,
-    help="Refresh local cache before reading today's messages",
+    help="Sync from Telegram before reading today's messages",
 )
 @click.option(
     "--sync-limit",
@@ -403,7 +417,13 @@ def today(chat: str | None, sync_first: bool, sync_limit: int, as_json: bool, as
 @click.argument("keywords")
 @click.option("-c", "--chat", help="Filter by chat name")
 @click.option("--hours", type=int, help="Only search last N hours (default: today)")
-@click.option("--sync-first", is_flag=True, help="Refresh local cache before filtering")
+@click.option(
+    "--sync-first",
+    "--live",
+    "sync_first",
+    is_flag=True,
+    help="Sync from Telegram before filtering",
+)
 @click.option(
     "--sync-limit",
     default=5000,
