@@ -7,7 +7,7 @@ import logging
 import random
 from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from telethon import TelegramClient, events
 from telethon.errors import FloodWaitError
@@ -250,25 +250,40 @@ async def sync_all(
     on_chat_done: Callable[[str, int, int], None] | None = None,
     delay: float = 1.0,
     max_chats: int | None = None,
+    active_days: int | None = None,
 ) -> dict[str, int]:
     """Sync all chats in the database using a single connection.
+
+    Skips dialogs whose latest message ID is already stored locally, avoiding
+    redundant API calls and sleeps.
 
     Args:
         on_chat_done: Callback(chat_name, new_count, total_in_chat)
         delay: Seconds to wait between each chat sync (with ±20% jitter).
             Set to 0 to disable. Helps avoid triggering Telegram rate limits.
         max_chats: Max number of chats to sync per run. None = no limit.
+        active_days: Only sync dialogs active within the last N days. None = all.
 
     Returns:
         dict mapping chat_name to new message count
     """
     results: dict[str, int] = {}
     stored_chats = {c["chat_id"]: c for c in db.get_chats()}
-    dialog_cache: dict[int, tuple[object, str]] = {}
+    cutoff = (
+        datetime.now(timezone.utc) - timedelta(days=active_days)
+        if active_days is not None
+        else None
+    )
+    dialog_cache: dict[int, tuple[object, str, int | None, datetime | None]] = {}
     try:
         async for dialog in client.iter_dialogs():
             entity = dialog.entity
-            dialog_cache[entity.id] = (entity, dialog.name)
+            top_msg = getattr(dialog, "message", None)
+            top_msg_id = getattr(top_msg, "id", None)
+            dialog_date = getattr(dialog, "date", None) or getattr(top_msg, "date", None)
+            if dialog_date is not None and dialog_date.tzinfo is None:
+                dialog_date = dialog_date.replace(tzinfo=timezone.utc)
+            dialog_cache[entity.id] = (entity, dialog.name, top_msg_id, dialog_date)
     except Exception as e:
         log.debug("Failed to build dialog cache: %s", e)
 
@@ -277,10 +292,22 @@ async def sync_all(
         items = items[:max_chats]
     total = len(items)
 
-    for idx, (chat_id, (entity, dialog_name)) in enumerate(items):
+    for idx, (chat_id, (entity, dialog_name, top_msg_id, dialog_date)) in enumerate(items):
         chat_info = stored_chats.get(chat_id, {})
         chat_name = chat_info.get("chat_name") or dialog_name or str(chat_id)
+
+        if cutoff is not None and dialog_date is not None and dialog_date < cutoff:
+            results[chat_name] = 0
+            if on_chat_done:
+                on_chat_done(chat_name, 0, chat_info.get("msg_count", 0))
+            continue
+
         last_id = db.get_last_msg_id(chat_id) or 0
+        if last_id > 0 and isinstance(top_msg_id, int) and top_msg_id <= last_id:
+            results[chat_name] = 0
+            if on_chat_done:
+                on_chat_done(chat_name, 0, chat_info.get("msg_count", 0))
+            continue
 
         # Progressive sync: use lower limit for first-time chat sync
         effective_limit = limit_per_chat
