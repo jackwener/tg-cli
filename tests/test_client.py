@@ -53,7 +53,7 @@ class FakeClient:
         if isinstance(chat, FakeEntity):
             return chat
         for dialog in self._dialogs:
-            if chat == dialog.entity.id or chat == dialog.name:
+            if chat is dialog.entity or chat == dialog.entity.id or chat == dialog.name:
                 return dialog.entity
         raise ValueError(f"unknown chat: {chat}")
 
@@ -151,3 +151,16 @@ async def test_connect_uses_default_credentials_when_env_unset(monkeypatch):
     assert api_hash is not None
     assert isinstance(api_id, int)
     assert len(api_hash) > 0
+
+
+@pytest.mark.asyncio
+async def test_deleted_dialog_sync_uses_safe_label(db):
+    from telethon.tl.types import User
+
+    user = User(id=42, deleted=True, phone="private")
+    client = FakeClient(
+        [FakeDialog(user, "")],
+        {42: [FakeMessage(1, 42, "hello", datetime.now(timezone.utc))]},
+    )
+    await sync_all(client, db=db, delay=0)
+    assert db.get_chats()[0]["chat_name"] == "Deleted Account (42)"
