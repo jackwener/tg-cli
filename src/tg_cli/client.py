@@ -35,6 +35,19 @@ _SYSTEM_LANG_CODE = "en-US"
 _FIRST_SYNC_LIMIT = 500
 
 
+def _dialog_name(entity: object, fallback: str = "") -> str:
+    """Never stringify Telethon objects: their repr includes private metadata."""
+    if isinstance(entity, User) and entity.deleted:
+        return f"Deleted Account ({entity.id})"
+    if fallback:
+        return fallback
+    for field in ("title", "first_name", "last_name", "username"):
+        value = getattr(entity, field, None)
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+    return str(getattr(entity, "id", "Unknown"))
+
+
 def _get_sender_name(sender: User | Channel | Chat | None) -> str | None:
     if sender is None:
         return None
@@ -102,7 +115,7 @@ async def list_chats(
         results.append(
             {
                 "id": dialog.id,
-                "name": dialog.name,
+                "name": _dialog_name(entity, dialog.name),
                 "type": t,
                 "unread": dialog.unread_count,
             }
@@ -119,7 +132,7 @@ async def get_chat_info(client: TelegramClient, chat: str | int) -> dict | None:
         return None
 
     info: dict[str, str] = {}
-    info["Title"] = getattr(entity, "title", None) or getattr(entity, "first_name", "") or str(chat)
+    info["Title"] = _dialog_name(entity)
     info["ID"] = str(entity.id)
 
     if isinstance(entity, User):
@@ -173,9 +186,7 @@ async def fetch_history(
 
     try:
         entity = await client.get_entity(chat)
-        chat_name = (
-            getattr(entity, "title", None) or getattr(entity, "first_name", None) or str(chat)
-        )
+        chat_name = _dialog_name(entity)
         chat_id = entity.id
 
         # Lazy sender name resolution — avoids risky iter_participants API
@@ -279,7 +290,7 @@ async def sync_all(
 
     for idx, (chat_id, (entity, dialog_name)) in enumerate(items):
         chat_info = stored_chats.get(chat_id, {})
-        chat_name = chat_info.get("chat_name") or dialog_name or str(chat_id)
+        chat_name = _dialog_name(entity, dialog_name)
         last_id = db.get_last_msg_id(chat_id) or 0
 
         # Progressive sync: use lower limit for first-time chat sync
@@ -338,9 +349,7 @@ async def listen(
             chat = await event.get_chat()
             sender = await event.get_sender()
 
-            chat_name = (
-                getattr(chat, "title", None) or getattr(chat, "first_name", None) or "Unknown"
-            )
+            chat_name = _dialog_name(chat)
             sender_name = _get_sender_name(sender)
             content = msg.text or msg.message or ""
 
